@@ -168,7 +168,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/admin/releases/:id", get(admin_release))
         .route(
             "/v1/admin/releases/:id/artifacts",
-            post(admin_release_artifact_register),
+            get(admin_release_artifacts).post(admin_release_artifact_register),
         )
         .route(
             "/v1/admin/releases/:id/validate",
@@ -181,7 +181,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/admin/releases/:id/block", post(admin_release_block))
         .route(
             "/v1/admin/update-campaigns",
-            post(admin_update_campaign_create),
+            get(admin_update_campaigns).post(admin_update_campaign_create),
         )
         .route("/v1/admin/update-campaigns/:id", get(admin_update_campaign))
         .route(
@@ -1993,6 +1993,23 @@ async fn admin_release(
     Ok(Json(json!({ "release": release })))
 }
 
+async fn admin_release_artifacts(
+    _admin: AdminContext,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    let release_id = parse_path_id(&id)?;
+    let release = admin::read_release(&state.pool, release_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("Release not found."))?;
+    let artifacts = admin::list_release_artifacts(&state.pool, release_id).await?;
+    Ok(Json(json!({
+        "release_id": release.id,
+        "release_channel_key": release.release_channel_key,
+        "artifacts": artifacts,
+    })))
+}
+
 async fn admin_release_artifact_register(
     operator: AdminContext,
     State(state): State<AppState>,
@@ -2124,6 +2141,45 @@ async fn admin_release_block(
     .await
     .map_err(admin_error)?;
     Ok(Json(json!({ "release": release })))
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct AdminCampaignsQuery {
+    status: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+async fn admin_update_campaigns(
+    _admin: AdminContext,
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<AdminCampaignsQuery>,
+) -> AppResult<Json<Value>> {
+    let status = match query.status.as_deref().map(str::trim) {
+        Some(value) if !value.is_empty() => {
+            if !matches!(
+                value,
+                "draft" | "active" | "paused" | "completed" | "revoked"
+            ) {
+                return Err(AppError::validation("unknown campaign status")
+                    .with_details(json!({ "field": "status" })));
+            }
+            Some(value)
+        }
+        _ => None,
+    };
+    let limit = query.limit.unwrap_or(25).clamp(1, 100);
+    let offset = query.offset.unwrap_or(0).clamp(0, 100_000);
+    let campaigns = admin::list_campaigns(
+        &state.pool,
+        admin::CampaignFilter {
+            status,
+            limit,
+            offset,
+        },
+    )
+    .await?;
+    Ok(Json(json!({ "campaigns": campaigns })))
 }
 
 async fn admin_update_campaign(

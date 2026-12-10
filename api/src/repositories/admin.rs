@@ -1249,6 +1249,20 @@ fn artifact_select_sql(where_clause: &str) -> String {
     )
 }
 
+/// The artifacts of one release, oldest first. At most 200 rows, like the release list.
+pub async fn list_release_artifacts(
+    pool: &PgPool,
+    release_id: Uuid,
+) -> Result<Vec<AdminArtifactRow>, sqlx::Error> {
+    sqlx::query_as::<_, AdminArtifactRow>(&format!(
+        "{} order by created_at, id limit 200",
+        artifact_select_sql("where release_id = $1")
+    ))
+    .bind(release_id)
+    .fetch_all(pool)
+    .await
+}
+
 async fn read_artifact_tx(
     tx: &mut Transaction<'_, Postgres>,
     artifact_id: Uuid,
@@ -1584,6 +1598,29 @@ pub async fn read_campaign(
         .bind(campaign_id)
         .fetch_optional(pool)
         .await
+}
+
+/// Filter and page for the update-campaign list. `status` is a checked campaign status.
+#[derive(Debug, Clone)]
+pub struct CampaignFilter<'a> {
+    pub status: Option<&'a str>,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+pub async fn list_campaigns(
+    pool: &PgPool,
+    filter: CampaignFilter<'_>,
+) -> Result<Vec<AdminCampaignRow>, sqlx::Error> {
+    sqlx::query_as::<_, AdminCampaignRow>(&format!(
+        "{} order by c.updated_at desc, c.id desc limit $2 offset $3",
+        campaign_select_sql("where ($1::text is null or c.status = $1)")
+    ))
+    .bind(filter.status)
+    .bind(filter.limit)
+    .bind(filter.offset)
+    .fetch_all(pool)
+    .await
 }
 
 #[derive(Debug, Clone)]

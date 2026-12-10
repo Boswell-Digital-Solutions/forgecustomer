@@ -8,6 +8,27 @@ is reported as new, and written in the same session it is found.
 
 > **Home paths.** Since 2026-11-17 this file writes the operator's home directory as `~`, and the home directory of another account as `~name`. This applies inside quoted source, commands and output too, so a quoted shebang or a quoted shell string shows `~` where the source held the absolute path. Reason: the KI store refuses an absolute home path in any field (plan BDS-KIDATA-v0.1, `KI-APPRENTICE-20261117-001` in the apprentice repository; operator decision (a), 2026-11-17).
 
+## KI-FOC-20261210-001 — the admin API had no update-campaign list and no release-artifact list, so a stop panel needed pasted ids
+
+- **Status**: Closed (from this entry's Scope line).
+
+**Date found:** 2026-12-10. Found from forgecustomer `main` at `a494344d`, for the forge-command WP-04 Stop panel.
+
+**Source:** operator direction OW-20261210-015, 2026-12-10T21:07:11Z, chat with the control session: "Yes, do all three". Part (1) of the proposal it answers adds these two list routes.
+
+**What was wrong:** the admin API had `GET /v1/admin/update-campaigns/{id}` but no campaign list. `GET /v1/admin/releases` gave only `artifact_count`, and `/v1/admin/releases/{id}/artifacts` accepted only `POST`. To pause, revoke or hold a campaign, or to quarantine an artifact, the operator had to know and paste the id.
+
+**Fix:** two reads, with no change to a write route.
+
+- `GET /v1/admin/update-campaigns`: paged (`status`, `limit`, `offset`), bound action `update_campaigns:read`, no `target`.
+- `GET /v1/admin/releases/{id}/artifacts`: bound action `release_artifacts:read`, `target` = the release id.
+
+`api/src/auth/binding.rs` `ROUTES` has 39 routes now. Tests: `api/tests/security.rs` (operator auth, input checks before the database) and `api/tests/operator_tokens.rs` (`sc1_pick_list_reads_need_their_own_action_and_target`). The forge-command signer must emit the two action names.
+
+**Scope:** closed when the change that adds this entry merges.
+
+---
+
 ## KI-FOC-20261118-002 — the only test that signs an entitlement snapshot here and verifies it with the AuthorForge shell is a manual harness that no CI runs; nothing detects drift
 
 - **Status**: Open (from this entry's Scope line).
@@ -614,7 +635,7 @@ needs a deploy that fails the check, or a Render record of the check.
 **Date found:** 2026-11-14
 **Status:** OPEN. Found while implementing P3 gate G5 (`BDS-FCO-P3-TOKEN-ISSUER-001`, request section 11).
 
-**What is open:** DEC-G5-2 (b) rules "a scope per action, for example `customers:suspend`, and a target claim". It names neither the scope of each route nor the target claim. The G5 implementation defines both in `api/src/auth/binding.rs`, `ROUTES`: one `<resource>:<verb>` action per operator route (37 routes, the five T-13 stop routes among them), and a claim named `target` that holds the route's path parameters joined with `/`. The name `target` matches the field forge-command's approval and presence code already uses (`crates/fc-authority/src/approval.rs`). The rebuild issues no token yet, so nothing emits these names.
+**What is open:** DEC-G5-2 (b) rules "a scope per action, for example `customers:suspend`, and a target claim". It names neither the scope of each route nor the target claim. The G5 implementation defines both in `api/src/auth/binding.rs`, `ROUTES`: one `<resource>:<verb>` action per operator route (37 routes, the five T-13 stop routes among them; 39 since 2026-12-10, KI-FOC-20261210-001), and a claim named `target` that holds the route's path parameters joined with `/`. The name `target` matches the field forge-command's approval and presence code already uses (`crates/fc-authority/src/approval.rs`). The rebuild issues no token yet, so nothing emits these names.
 
 **Effect:** none today. At P3 gate G6, a token from the rebuild that does not use these exact names is refused on every route (fail closed).
 
