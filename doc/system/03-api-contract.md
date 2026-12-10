@@ -188,10 +188,12 @@ Current route surface:
 - `GET /v1/admin/releases`
 - `POST /v1/admin/releases`
 - `GET /v1/admin/releases/{id}`
+- `GET /v1/admin/releases/{id}/artifacts`
 - `POST /v1/admin/releases/{id}/artifacts`
 - `POST /v1/admin/releases/{id}/validate`
 - `POST /v1/admin/releases/{id}/publish`
 - `POST /v1/admin/releases/{id}/block`
+- `GET /v1/admin/update-campaigns`
 - `POST /v1/admin/update-campaigns`
 - `GET /v1/admin/update-campaigns/{id}`
 - `POST /v1/admin/update-campaigns/{id}/pause`
@@ -206,6 +208,23 @@ Current route surface:
 - `POST /v1/admin/deletion-requests/{id}/advance`
 - `POST /v1/admin/deletion-requests/{id}/reject`
 - `POST /v1/admin/deletion-requests/{id}/execute`
+
+Two reads give pick lists for the stop actions, so an operator does not type ids:
+
+- `GET /v1/admin/update-campaigns` lists update campaigns, newest change first. Query:
+  `status` (`draft`, `active`, `paused`, `completed` or `revoked`; another value gets `422`),
+  `limit` (default 25, 1 to 100) and `offset` (0 to 100000). Each row gives the campaign id,
+  `target_release_id`, `status`, `hold_count`, `created_at` and `updated_at`, plus the other
+  fields of `GET /v1/admin/update-campaigns/{id}`. Bound action: `update_campaigns:read`, no
+  `target`.
+- `GET /v1/admin/releases/{id}/artifacts` lists the artifacts of one release, oldest first, at
+  most 200. The body gives `release_id`, `release_channel_key` (artifacts have no channel of
+  their own) and `artifacts`. Each artifact row gives the id, `platform`, `architecture`,
+  `package_format`, `artifact_role`, `size_bytes`, `sha256` and `status`. A `status` of
+  `quarantined` is the quarantine state. An unknown release gets `404`. Bound action:
+  `release_artifacts:read`, `target` = the release id.
+
+Both are reads: any valid operator token passes, as on the other reads. Neither changes a write route.
 
 The admin surface is implemented and is the Forge Command integration point. Reads
 require any valid operator token; mutations require the `admin` role and a written

@@ -660,6 +660,51 @@ async fn sc1r_scope_admin_fails_a_bound_route_and_any_roles_claim_fails_every_ro
 }
 
 #[tokio::test]
+async fn sc1_pick_list_reads_need_their_own_action_and_target() {
+    // GET /v1/admin/update-campaigns: action `update_campaigns:read`, no target.
+    let ok = BOUND.claims(ADMIN_AUD, json!({ "scope": "update_campaigns:read" }));
+    let (s, _) = send(
+        state(),
+        request("GET", "/v1/admin/update-campaigns", &BOUND.sign(&ok)),
+    )
+    .await;
+    assert!(passed(s), "campaign list: {s}");
+    for refused in [
+        json!({ "scope": "update_campaigns:read", "target": ID }),
+        json!({ "scope": "releases:read" }),
+        json!({ "scope": "admin" }),
+    ] {
+        let claims = BOUND.claims(ADMIN_AUD, refused.clone());
+        let (s, _) = send(
+            state(),
+            request("GET", "/v1/admin/update-campaigns", &BOUND.sign(&claims)),
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "campaign list {refused}");
+    }
+
+    // GET /v1/admin/releases/:id/artifacts: action `release_artifacts:read`, target = id.
+    let path = format!("/v1/admin/releases/{ID}/artifacts");
+    let ok = BOUND.claims(
+        ADMIN_AUD,
+        json!({ "scope": "release_artifacts:read", "target": ID }),
+    );
+    let (s, _) = send(state(), request("GET", &path, &BOUND.sign(&ok))).await;
+    assert!(passed(s), "artifact list: {s}");
+    let other = "00000000-0000-0000-0000-000000000001";
+    for refused in [
+        json!({ "scope": "release_artifacts:read" }),
+        json!({ "scope": "release_artifacts:read", "target": other }),
+        json!({ "scope": "releases:read", "target": ID }),
+        json!({ "scope": "releases:register_artifact", "target": ID }),
+    ] {
+        let claims = BOUND.claims(ADMIN_AUD, refused.clone());
+        let (s, _) = send(state(), request("GET", &path, &BOUND.sign(&claims))).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "artifact list {refused}");
+    }
+}
+
+#[tokio::test]
 async fn sc1_is_not_met_for_the_predecessor_key_until_g7() {
     // DEC-G5-2 (b): a named, open exemption. The predecessor's scope-`admin` token still
     // passes a stop route with no target claim. This test records the gap; it is not a

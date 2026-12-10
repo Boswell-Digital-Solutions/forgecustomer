@@ -363,10 +363,14 @@ Live endpoints:
 - `POST /v1/admin/releases/{id}/artifacts` — idempotent immutable artifact registration
   for bootstrap/updater/recovery artifacts after the pipeline verifies upload, checksum,
   size, signing, and package evidence. Replays with different metadata are conflicts.
+- `GET /v1/admin/releases/{id}/artifacts` — the artifacts of one release, with their
+  platform, size and status (`quarantined` is the quarantine state), and the release channel.
 - `GET /v1/admin/releases`, `GET /v1/admin/releases/{id}`,
   `POST /v1/admin/releases/{id}/validate|publish|block` — release catalog controls.
   Validation requires at least one validated artifact; publication requires validated
   release state.
+- `GET /v1/admin/update-campaigns` — paged campaign list (`status`, `limit`, `offset`),
+  newest change first.
 - `POST /v1/admin/update-campaigns`, `GET /v1/admin/update-campaigns/{id}`, and
   `pause|resume|revoke|rollout` mutations — campaign controls. Campaigns are created at
   `0%` rollout; rollout increases are explicit audited mutations.

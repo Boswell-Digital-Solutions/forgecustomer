@@ -81,6 +81,11 @@ pub const ROUTES: &[RouteBinding] = &[
     r("POST", "/v1/admin/releases", "releases:create"),
     r("GET", "/v1/admin/releases/:id", "releases:read"),
     r(
+        "GET",
+        "/v1/admin/releases/:id/artifacts",
+        "release_artifacts:read",
+    ),
+    r(
         "POST",
         "/v1/admin/releases/:id/artifacts",
         "releases:register_artifact",
@@ -93,6 +98,7 @@ pub const ROUTES: &[RouteBinding] = &[
     r("POST", "/v1/admin/releases/:id/publish", "releases:publish"),
     // S-4, a stop route of the T-13 amendment.
     r("POST", "/v1/admin/releases/:id/block", "releases:block"),
+    r("GET", "/v1/admin/update-campaigns", "update_campaigns:read"),
     r(
         "POST",
         "/v1/admin/update-campaigns",

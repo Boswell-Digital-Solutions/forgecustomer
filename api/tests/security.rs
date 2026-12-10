@@ -188,6 +188,58 @@ async fn valid_operator_token_clears_admin_auth() {
         .body(Body::empty())
         .unwrap();
     assert_eq!(status_of(req).await, StatusCode::INTERNAL_SERVER_ERROR);
+
+    // The pick-list reads behave like the other reads: a `support` token passes auth.
+    let id = "9f1c2d3e-4b5a-6789-0abc-def012345678";
+    for uri in [
+        "/v1/admin/update-campaigns".to_string(),
+        "/v1/admin/update-campaigns?status=active&limit=10&offset=0".to_string(),
+        format!("/v1/admin/releases/{id}/artifacts"),
+    ] {
+        let token = admin_jwt(json!({ "sub": ADMIN_ISS, "roles": ["support"],
+            "iss": ADMIN_ISS, "aud": ADMIN_AUD, "exp": now() + 3600 }));
+        let req = Request::builder()
+            .uri(&uri)
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            status_of(req).await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{uri}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn admin_lists_need_operator_auth_and_check_input_before_the_database() {
+    let id = "9f1c2d3e-4b5a-6789-0abc-def012345678";
+    for uri in [
+        "/v1/admin/update-campaigns".to_string(),
+        format!("/v1/admin/releases/{id}/artifacts"),
+    ] {
+        let req = Request::builder().uri(&uri).body(Body::empty()).unwrap();
+        assert_eq!(status_of(req).await, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    for (uri, expected) in [
+        (
+            "/v1/admin/update-campaigns?status=bogus".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            "/v1/admin/releases/not-a-uuid/artifacts".to_string(),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let token = admin_jwt(json!({ "sub": ADMIN_ISS, "roles": ["support"],
+            "iss": ADMIN_ISS, "aud": ADMIN_AUD, "exp": now() + 3600 }));
+        let req = Request::builder()
+            .uri(&uri)
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(status_of(req).await, expected, "{uri}");
+    }
 }
 
 #[tokio::test]

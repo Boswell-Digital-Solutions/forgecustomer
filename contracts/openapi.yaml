@@ -1141,6 +1141,20 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { description: Release not found }
   /v1/admin/releases/{id}/artifacts:
+    get:
+      tags: [admin]
+      summary: List the artifacts of one release
+      description: >-
+        Oldest first, at most 200. The body is release_id, release_channel_key and artifacts.
+        Bound action release_artifacts:read, target = the release id.
+      security: [{ adminAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PathId" }]
+      responses:
+        "200": { description: Release id, release channel and artifact rows }
+        "400": { description: Path id is not a UUID }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Release not found }
     post:
       tags: [admin]
       summary: Register validated immutable artifact metadata
@@ -1225,6 +1239,30 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: Release not found }
   /v1/admin/update-campaigns:
+    get:
+      tags: [admin]
+      summary: List update campaigns
+      description: >-
+        Newest change first. Bound action update_campaigns:read, no target.
+      security: [{ adminAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [draft, active, paused, completed, revoked] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 100000, default: 0 }
+      responses:
+        "200": { description: Campaign rows under "campaigns" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { description: Unknown campaign status }
     post:
       tags: [admin]
       summary: Create an update campaign at 0% rollout
