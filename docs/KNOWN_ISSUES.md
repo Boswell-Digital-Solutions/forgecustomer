@@ -8,6 +8,41 @@ is reported as new, and written in the same session it is found.
 
 > **Home paths.** Since 2026-11-17 this file writes the operator's home directory as `~`, and the home directory of another account as `~name`. This applies inside quoted source, commands and output too, so a quoted shebang or a quoted shell string shows `~` where the source held the absolute path. Reason: the KI store refuses an absolute home path in any field (plan BDS-KIDATA-v0.1, `KI-APPRENTICE-20261117-001` in the apprentice repository; operator decision (a), 2026-11-17).
 
+## KI-FOC-20261211-001 — a release record had no trust-set statement, so nothing could check that a build trusts the active signing key
+
+- **Status**: Closed (from this entry's Scope line).
+
+**Date found:** 2026-12-11. Found from forgecustomer `main` at `3c5eec7b`, for forge-command fleet WP-05.
+
+**Source:** forge-command plan `BDS-FCO-FLEET-MANAGER-v0.1`, 09 Decision 4, and the key-lifecycle plan `BDS-FOC-ENTITLEMENT-KEY-LIFECYCLE-v0.1`, 04 section E (AUTHORITY_GAP-03 there). The start word for WP-05 is OW-20261211-034, "Yes, start WP-05" (the operator, 2026-12-11T14:25:39.183Z, chat with control session 198f2eaf, unsigned). Its question included this ForgeCustomer change.
+
+**What was wrong:** `POST /v1/admin/releases` took no key ids, and `product_releases` had no column for them. The validate step could not refuse a release without them. `GET /v1/entitlements/keys` listed the published keys but did not say which key signs now, so a release guard could not tell the active signing key from a retained key.
+
+**Fix:**
+
+- Migration `0019_release_entitlement_trust_set.sql` adds `product_releases.entitlement_trust_set_key_ids` (`text[]`, at most 16, default empty).
+- `POST /v1/admin/releases` requires `entitlement_trust_set_key_ids` (1 to 16 ids, no id twice). A second registration with another list gets `409`.
+- The release row returns the list. `POST /v1/admin/releases/{id}/validate` refuses an empty list with `409`.
+- `GET /v1/entitlements/keys` adds `active_signing_key_id`.
+- Tests: `api/src/domain/admin.rs` `trust_set_key_ids_are_required_and_bounded`; `api/tests/security.rs` (the key list names the active signer); `api/tests/release_trust_set_pg.rs` (register, re-register, validate refusal, against a disposable migrated PostgreSQL).
+
+**Not in this change:**
+
+- The release pipeline that reads the key ids from the built artifact and sends them (forge-command fleet plan AUTHORITY_GAP-05). Until it exists, no release can be registered with a trust set by the pipeline.
+- The predecessor Forge Command (`Forge_Command` `src-tauri/src/clients/forgecustomer.rs` `register_release`) passes a caller-built body through. A body without the new field now gets `422`. The predecessor has no release pipeline, so nothing calls it with a release today.
+- A release registered before migration 0019 has an empty list, and validation refuses it. Register it again under a new build id with its key ids.
+
+**Verification (2026-12-11, on this branch, base `main` `3c5eec7b`, on Ulfberht):**
+
+- The repository gate, `cd api && cargo fmt --all --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --all`: exit 0. Every test passed; the database tests stay ignored in it.
+- A throwaway PostgreSQL 16 on `127.0.0.1:5439`, with the CI auth shims: every migration and the seed applied twice with no error. `update_eligibility_matrix.sql` and `rls_customer_write_denial.sql` passed. 0 public tables without RLS.
+- `RELEASE_TRUST_SET_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5439/fc cargo test --test release_trust_set_pg -- --ignored`: 3 passed, 0 failed.
+- Nothing called the deployed ForgeCustomer. Merging this change redeploys it on Render, so the merge needs the operator's word.
+
+**Scope:** closed when the change that adds this entry merges.
+
+---
+
 ## KI-FOC-20261210-001 — the admin API had no update-campaign list and no release-artifact list, so a stop panel needed pasted ids
 
 - **Status**: Closed (from this entry's Scope line).

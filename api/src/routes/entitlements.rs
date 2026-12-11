@@ -21,6 +21,8 @@ use crate::state::AppState;
 
 /// Publish verification keys (id → base64 public key) for snapshot verification, including
 /// keys retained for the rotation overlap window.
+/// `active_signing_key_id` names the key that signs snapshots now. A release guard checks
+/// that a release's trust set holds it before the release reaches a fleet.
 pub async fn keys(State(state): State<AppState>) -> AppResult<Json<Value>> {
     let keys: Vec<Value> = state
         .key_ring
@@ -28,9 +30,11 @@ pub async fn keys(State(state): State<AppState>) -> AppResult<Json<Value>> {
         .into_iter()
         .map(|(id, pubkey)| json!({ "key_id": id, "public_key": pubkey, "alg": "Ed25519" }))
         .collect();
-    Ok(Json(
-        json!({ "schema": "forge.entitlements.v1", "keys": keys }),
-    ))
+    Ok(Json(json!({
+        "schema": "forge.entitlements.v1",
+        "active_signing_key_id": state.signer.key_id(),
+        "keys": keys,
+    })))
 }
 
 #[derive(Debug, Default, Deserialize)]

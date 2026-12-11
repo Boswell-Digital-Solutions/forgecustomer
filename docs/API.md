@@ -358,8 +358,9 @@ Live endpoints:
   `POST /v1/admin/fleets/{id}/policy` — operator fleet review and policy changes
   (display name, ring, channel, beta enrollment).
 - `POST /v1/admin/releases` — idempotent release-pipeline intake for draft release
-  metadata, keyed by product/version/build. It requires an idempotency key and writes
-  operator audit; publication remains separate.
+  metadata, keyed by product/version/build. It requires an idempotency key and
+  `entitlement_trust_set_key_ids` (the key ids the built artifact trusts, 1 to 16), and
+  writes operator audit; publication remains separate.
 - `POST /v1/admin/releases/{id}/artifacts` — idempotent immutable artifact registration
   for bootstrap/updater/recovery artifacts after the pipeline verifies upload, checksum,
   size, signing, and package evidence. Replays with different metadata are conflicts.
@@ -367,8 +368,8 @@ Live endpoints:
   platform, size and status (`quarantined` is the quarantine state), and the release channel.
 - `GET /v1/admin/releases`, `GET /v1/admin/releases/{id}`,
   `POST /v1/admin/releases/{id}/validate|publish|block` — release catalog controls.
-  Validation requires at least one validated artifact; publication requires validated
-  release state.
+  Validation requires at least one validated artifact and a non-empty
+  `entitlement_trust_set_key_ids`; publication requires validated release state.
 - `GET /v1/admin/update-campaigns` — paged campaign list (`status`, `limit`, `offset`),
   newest change first.
 - `POST /v1/admin/update-campaigns`, `GET /v1/admin/update-campaigns/{id}`, and

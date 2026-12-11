@@ -18,7 +18,7 @@ issues (plan `BDS-FOC-RAKE-ACCESS-ISSUER-v0.1`). Its vectors are in
 | `GET /v1/plans` | implemented | Active plan rows. |
 | `GET /v1/products/{product_key}/releases/latest` | implemented | Latest published release metadata for a channel. |
 | `GET /v1/products/{product_key}/downloads` | implemented | Generic bootstrap artifact lookup for the latest published release. |
-| `GET /v1/entitlements/keys` | implemented | Published Ed25519 verification keys. |
+| `GET /v1/entitlements/keys` | implemented | Published Ed25519 verification keys, and `active_signing_key_id`: the key that signs snapshots now. |
 | `GET /v1/app-tokens/keys` | implemented | Published Rake access-token public keys (`active` and `verify_only`); empty when no key is configured. |
 | `POST /v1/webhooks/stripe` | implemented processing layer | Verifies Stripe signature, parses a minimal event envelope, stores/dedupes by Stripe event id, ignores unsupported events, and transactionally applies supported checkout/subscription/invoice state with audit + outbox + subscription-linked license sync. |
 
@@ -225,6 +225,23 @@ Two reads give pick lists for the stop actions, so an operator does not type ids
   `release_artifacts:read`, `target` = the release id.
 
 Both are reads: any valid operator token passes, as on the other reads. Neither changes a write route.
+
+A registered release states the entitlement key ids that its built artifact trusts (its
+trust-set statement; forge-command fleet plan Decision 4):
+
+- `POST /v1/admin/releases` requires `entitlement_trust_set_key_ids`: 1 to 16 key ids, each
+  3 to 120 letters, numbers, `.`, `-`, `_` or `:`, with no id twice. A missing, empty or
+  malformed list gets `422` with `field` = `entitlement_trust_set_key_ids`. A second
+  registration of the same product, version and build with another list gets `409`.
+- The release row (`GET /v1/admin/releases`, `GET /v1/admin/releases/{id}` and each release
+  mutation) returns `entitlement_trust_set_key_ids`.
+- `POST /v1/admin/releases/{id}/validate` refuses a release whose list is empty with `409`.
+  Only a release registered before migration 0019 can have an empty list.
+- ForgeCustomer stores the list as the release pipeline sends it. It does not compare the list
+  with its own keys. forge-command compares the list with `active_signing_key_id` of
+  `GET /v1/entitlements/keys` before it publishes a release or rolls it out.
+- The release pipeline that reads the key ids from the built artifact and sends them is not
+  built (forge-command fleet plan AUTHORITY_GAP-05).
 
 The admin surface is implemented and is the Forge Command integration point. Reads
 require any valid operator token; mutations require the `admin` role and a written

@@ -312,6 +312,7 @@ async fn admin_mutations_require_admin_role() {
                 "product_key": "authorforge",
                 "version": "1.0.1",
                 "build_id": "20260612.abcd",
+                "entitlement_trust_set_key_ids": ["forgecustomer-entitlement-test-1"],
                 "platform": "linux",
                 "architecture": "x86_64",
                 "package_format": "appimage",
@@ -626,6 +627,17 @@ async fn entitlement_keys_remain_public() {
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["schema"], "forge.entitlements.v1");
     assert_eq!(body["keys"][0]["alg"], "Ed25519");
+    let active = body["active_signing_key_id"]
+        .as_str()
+        .expect("active signer named");
+    assert!(
+        body["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k["key_id"] == active),
+        "the active signing key is one of the published keys: {body}"
+    );
 }
 
 #[tokio::test]
@@ -1115,6 +1127,8 @@ async fn entitlement_keys_publish_a_retained_key_beside_the_active_key() {
         )
     );
     assert_eq!(published[1].0, "entitlement-key-1");
+    // The list names the key that signs now, not the retained key.
+    assert_eq!(body["active_signing_key_id"], "entitlement-key-1", "{body}");
 }
 
 #[tokio::test]

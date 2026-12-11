@@ -83,7 +83,9 @@ The operator does each step; no agent creates a key or sets a variable.
 - Set `RELEASE_ARTIFACT_BASE_URL` when `release_artifacts.storage_key` is relative;
   absolute `https://` storage keys are used directly.
 - Register a release shell from the pipeline with `POST /v1/admin/releases` and a stable
-  `Idempotency-Key`; replays return the same release row.
+  `Idempotency-Key`; replays return the same release row. The body must carry
+  `entitlement_trust_set_key_ids`, the key ids read from the built artifact's
+  `entitlement_trust_set.json`. Validation refuses a release without them.
 - Register uploaded artifact metadata with `POST /v1/admin/releases/{id}/artifacts`
   after checksum/signature/package evidence is verified. `updater` artifacts require a
   Tauri signature; conflicting immutable metadata is rejected.
