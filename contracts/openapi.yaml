@@ -70,7 +70,7 @@ paths:
   /v1/ready:
     get:
       tags: [health]
-      summary: Readiness (database reachable)
+      summary: Readiness (database reachable, migrations 0018 and 0019 applied, operator keys loaded)
       security: []
       responses:
         "200": { description: Ready }
@@ -1172,7 +1172,7 @@ paths:
       security: [{ adminAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/PathId" }]
       responses:
-        "200": { description: Release id, release channel and artifact rows }
+        "200": { description: "Release id, release channel and artifact rows" }
         "400": { description: Path id is not a UUID }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1220,7 +1220,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: Release not found }
-        "409": { description: Invalid release state, no validated artifacts, or no entitlement trust-set key ids }
+        "409": { description: "Invalid release state, no validated artifacts, or no entitlement trust-set key ids" }
   /v1/admin/releases/{id}/publish:
     post:
       tags: [admin]
@@ -1913,7 +1913,8 @@ components:
           description: >
             The entitlement key ids that the built artifact trusts (its trust-set statement).
             The release pipeline reads them from the built artifact. A second registration of
-            the same product, version and build with another list gets 409.
+            the same product, version and build with another set of ids gets 409; the order does
+            not matter.
           items: { type: string, minLength: 3, maxLength: 120, pattern: "^[A-Za-z0-9._:-]+$" }
         reason: { type: string, minLength: 3, maxLength: 500 }
     AdminArtifactRegisterRequest:

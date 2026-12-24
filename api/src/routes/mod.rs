@@ -410,7 +410,9 @@ struct AdminReleaseCreateRequest {
     minimum_supported_version: Option<String>,
     minimum_updater_version: Option<String>,
     /// The entitlement key ids the built artifact trusts. Required; the release pipeline
-    /// reads them from the built artifact.
+    /// reads them from the built artifact. A missing list reads as empty, so
+    /// `clean_trust_set_key_ids` refuses it with the field name, like every other bad list.
+    #[serde(default)]
     entitlement_trust_set_key_ids: Vec<String>,
     reason: String,
 }

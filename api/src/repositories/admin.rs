@@ -5,6 +5,8 @@
 //! queue their sanitized outbox events. Mutations are idempotent where retried operator
 //! actions are plausible (suspend/restore, revoke, usage adjustment by idempotency key).
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -1094,6 +1096,22 @@ pub async fn read_release(
         .await
 }
 
+/// Whether migration 0019 is applied. Without its column every release read fails, and a
+/// release block commits but answers with an error, so readiness must not pass.
+pub async fn release_trust_set_ready(
+    executor: impl sqlx::PgExecutor<'_>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "select exists (
+           select 1 from pg_attribute
+           where attrelid = to_regclass('public.product_releases')
+             and attname = 'entitlement_trust_set_key_ids'
+             and not attisdropped)",
+    )
+    .fetch_one(executor)
+    .await
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateReleaseInput<'a> {
     pub operator_id: &'a str,
@@ -1198,7 +1216,9 @@ pub async fn create_release(
                     "release already exists with a different channel",
                 ));
             }
-            if existing.2.as_slice() != input.entitlement_trust_set_key_ids {
+            // A set: the order of the ids carries no meaning. Neither side holds an id twice.
+            let stated: HashSet<&String> = input.entitlement_trust_set_key_ids.iter().collect();
+            if existing.2.iter().collect::<HashSet<_>>() != stated {
                 return Err(AdminError::InvalidState(
                     "release already exists with a different entitlement trust set",
                 ));
@@ -1444,7 +1464,7 @@ pub async fn validate_release(
         .await?;
         if trust_set.is_empty() {
             return Err(AdminError::InvalidState(
-                "release has no entitlement trust-set key ids; register it with the key ids its built artifact trusts",
+                "release has no entitlement trust-set key ids; register a new build with the key ids it trusts",
             ));
         }
         let validated_artifacts = sqlx::query_scalar::<_, i64>(

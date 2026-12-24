@@ -122,6 +122,16 @@ async fn registering_again_with_another_trust_set_is_refused() {
         .await
         .expect("same again");
     assert_eq!(same.id, first.id);
+    // It is a set: another order of the same ids is the same statement.
+    let two = build_id();
+    let ab = register(&pool, &two, &ids(&["key-a", "key-b"]))
+        .await
+        .expect("register two");
+    let ba = register(&pool, &two, &ids(&["key-b", "key-a"]))
+        .await
+        .expect("same set, other order");
+    assert_eq!(ba.id, ab.id);
+    assert_eq!(ba.entitlement_trust_set_key_ids, ids(&["key-a", "key-b"]));
     match register(&pool, &build, &ids(&["key-b"])).await {
         Err(AdminError::InvalidState(message)) => {
             assert!(message.contains("trust set"), "{message}")
@@ -159,4 +169,19 @@ async fn validate_refuses_a_release_without_trust_set_key_ids() {
         .unwrap();
     assert_eq!(read.status, "artifacts_pending");
     assert!(read.validated_at.is_none());
+}
+
+#[tokio::test]
+#[ignore = "needs a disposable migrated PostgreSQL (RELEASE_TRUST_SET_TEST_DATABASE_URL)"]
+async fn readiness_needs_migration_0019() {
+    let pool = pool().await;
+    assert!(admin::release_trust_set_ready(&pool).await.unwrap());
+    // The schema before 0019, in a transaction that is rolled back.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("alter table public.product_releases drop column entitlement_trust_set_key_ids")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(!admin::release_trust_set_ready(&mut *tx).await.unwrap());
+    tx.rollback().await.unwrap();
 }

@@ -1031,6 +1031,7 @@ async fn ready4_the_body_names_checks_and_never_carries_key_material() {
             [
                 "database",
                 "operator_token_replay",
+                "release_trust_set",
                 "ADMIN_JWT_TRUSTED_KEYS"
             ]
             .contains(&f.as_str()),

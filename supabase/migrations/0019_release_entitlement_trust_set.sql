@@ -6,8 +6,10 @@
 -- release pipeline reads them from the built artifact and sends them when it registers the
 -- release. The validate step refuses a release with no key ids.
 --
--- Additive. A release registered before this migration gets an empty list, so it cannot be
--- validated until it is registered again with its key ids.
+-- Additive. Apply it before the API that reads the column is deployed: `/v1/ready` fails without
+-- it. A release registered before this migration gets an empty list and cannot be validated. The
+-- same product, version and build cannot be registered again with key ids (409), so register a
+-- new build id.
 
 alter table public.product_releases
   add column if not exists entitlement_trust_set_key_ids text[] not null default '{}'::text[];

@@ -12,7 +12,7 @@ issues (plan `BDS-FOC-RAKE-ACCESS-ISSUER-v0.1`). Its vectors are in
 | Route | Status | Purpose |
 | --- | --- | --- |
 | `GET /v1/health` | implemented | Process liveness: `{ "status": "ok" }`. |
-| `GET /v1/ready` | implemented | Readiness: database, `operator_token_replay` table, operator trusted-key set. Returns 503 with failed check names. |
+| `GET /v1/ready` | implemented | Readiness: database, `operator_token_replay` table, `product_releases` trust-set column (migration 0019), operator trusted-key set. Returns 503 with failed check names. |
 | `GET /v1/version` | implemented | Service name, crate version, `GIT_SHA`, and `APP_ENV`. |
 | `GET /v1/products` | implemented | Active product catalog rows. |
 | `GET /v1/plans` | implemented | Active plan rows. |
@@ -232,11 +232,16 @@ trust-set statement; forge-command fleet plan Decision 4):
 - `POST /v1/admin/releases` requires `entitlement_trust_set_key_ids`: 1 to 16 key ids, each
   3 to 120 letters, numbers, `.`, `-`, `_` or `:`, with no id twice. A missing, empty or
   malformed list gets `422` with `field` = `entitlement_trust_set_key_ids`. A second
-  registration of the same product, version and build with another list gets `409`.
+  registration of the same product, version and build with another set of ids gets `409`. The
+  order of the ids does not matter; the first order is kept.
 - The release row (`GET /v1/admin/releases`, `GET /v1/admin/releases/{id}` and each release
   mutation) returns `entitlement_trust_set_key_ids`.
-- `POST /v1/admin/releases/{id}/validate` refuses a release whose list is empty with `409`.
-  Only a release registered before migration 0019 can have an empty list.
+- `POST /v1/admin/releases/{id}/validate` refuses to validate a release whose list is empty with
+  `409`. Only a release registered before migration 0019 can have an empty list. Register it again
+  under a new build id; the same build gets `409`.
+- The check is in the validate step only. A release that was `validated` or `published` before
+  migration 0019 keeps its status, and `publish` does not check its list. forge-command refuses to
+  publish such a release or roll it out.
 - ForgeCustomer stores the list as the release pipeline sends it. It does not compare the list
   with its own keys. forge-command compares the list with `active_signing_key_id` of
   `GET /v1/entitlements/keys` before it publishes a release or rolls it out.

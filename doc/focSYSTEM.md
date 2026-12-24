@@ -210,9 +210,10 @@ Outbox worker -> DataForge sanitized events
 - Reqwest HTTP client with a 10 second client timeout.
 
 The lazy pool means `/v1/health` can report the process is up before the database is
-available. `/v1/ready` is the deploy/load-balancer gate. It checks three things: the database
-answers `select 1`, the table `operator_token_replay` (migration 0018) exists, and the operator
-trusted-key set (`ADMIN_JWT_TRUSTED_KEYS`) loaded. A failed check returns 503 and names the
+available. `/v1/ready` is the deploy/load-balancer gate. It checks four things: the database
+answers `select 1`, the table `operator_token_replay` (migration 0018) exists, `product_releases`
+has the trust-set column (migration 0019), and the operator trusted-key set
+(`ADMIN_JWT_TRUSTED_KEYS`) loaded. A failed check returns 503 and names the
 check in `failed`. The body never contains a value.
 
 ### Request lifecycle
@@ -264,7 +265,7 @@ issues (plan `BDS-FOC-RAKE-ACCESS-ISSUER-v0.1`). Its vectors are in
 | Route | Status | Purpose |
 | --- | --- | --- |
 | `GET /v1/health` | implemented | Process liveness: `{ "status": "ok" }`. |
-| `GET /v1/ready` | implemented | Readiness: database, `operator_token_replay` table, operator trusted-key set. Returns 503 with failed check names. |
+| `GET /v1/ready` | implemented | Readiness: database, `operator_token_replay` table, `product_releases` trust-set column (migration 0019), operator trusted-key set. Returns 503 with failed check names. |
 | `GET /v1/version` | implemented | Service name, crate version, `GIT_SHA`, and `APP_ENV`. |
 | `GET /v1/products` | implemented | Active product catalog rows. |
 | `GET /v1/plans` | implemented | Active plan rows. |
@@ -484,11 +485,16 @@ trust-set statement; forge-command fleet plan Decision 4):
 - `POST /v1/admin/releases` requires `entitlement_trust_set_key_ids`: 1 to 16 key ids, each
   3 to 120 letters, numbers, `.`, `-`, `_` or `:`, with no id twice. A missing, empty or
   malformed list gets `422` with `field` = `entitlement_trust_set_key_ids`. A second
-  registration of the same product, version and build with another list gets `409`.
+  registration of the same product, version and build with another set of ids gets `409`. The
+  order of the ids does not matter; the first order is kept.
 - The release row (`GET /v1/admin/releases`, `GET /v1/admin/releases/{id}` and each release
   mutation) returns `entitlement_trust_set_key_ids`.
-- `POST /v1/admin/releases/{id}/validate` refuses a release whose list is empty with `409`.
-  Only a release registered before migration 0019 can have an empty list.
+- `POST /v1/admin/releases/{id}/validate` refuses to validate a release whose list is empty with
+  `409`. Only a release registered before migration 0019 can have an empty list. Register it again
+  under a new build id; the same build gets `409`.
+- The check is in the validate step only. A release that was `validated` or `published` before
+  migration 0019 keeps its status, and `publish` does not check its list. forge-command refuses to
+  publish such a release or roll it out.
 - ForgeCustomer stores the list as the release pipeline sends it. It does not compare the list
   with its own keys. forge-command compares the list with `active_signing_key_id` of
   `GET /v1/entitlements/keys` before it publishes a release or rolls it out.
@@ -1463,9 +1469,10 @@ supabase db push
 
 - `/v1/health` means the process is running.
 - `/v1/ready` means the database answers `select 1`, the table `operator_token_replay` exists,
-  and the operator trusted-key set loaded. A failure returns 503 with
+  `product_releases` has the trust-set column (migration 0019), and the operator trusted-key set
+  loaded. A failure returns 503 with
   `{"status":"not_ready","failed":[...]}`. The list holds check names only: `database`,
-  `operator_token_replay`, `ADMIN_JWT_TRUSTED_KEYS`.
+  `operator_token_replay`, `release_trust_set`, `ADMIN_JWT_TRUSTED_KEYS`.
 - After every change to the Render service (environment, settings, deploy), run the
   credential-free probe in `docs/operations/render_probe.json`. A dummy bearer token on an
   operator route must return 401. A 500 that says "not configured" means the operator plane is

@@ -8,6 +8,22 @@ is reported as new, and written in the same session it is found.
 
 > **Home paths.** Since 2026-11-17 this file writes the operator's home directory as `~`, and the home directory of another account as `~name`. This applies inside quoted source, commands and output too, so a quoted shebang or a quoted shell string shows `~` where the source held the absolute path. Reason: the KI store refuses an absolute home path in any field (plan BDS-KIDATA-v0.1, `KI-APPRENTICE-20261117-001` in the apprentice repository; operator decision (a), 2026-11-17).
 
+## KI-FOC-20261224-001 — `cargo audit` reports five advisories in locked crates
+
+- **Status**: Open.
+
+**Date found:** 2026-12-24, in the review of KI-FOC-20261211-001. `main` at `3c5eec7b` gives the same result, and that change does not touch `Cargo.lock`.
+
+**What is wrong:** `cargo audit` fails, so the CI `audit` job fails. The advisories: `serde_json` 1.0.154 (`RUSTSEC-2026-0650`, a stack overflow on untrusted input; `RUSTSEC-2026-0649`; `RUSTSEC-2026-0659`), `url` 2.5.8 (`RUSTSEC-2026-0592`, a stack overflow in `Url::origin()`), and `curve25519-dalek` 4.1.3 (`RUSTSEC-2026-0620`, an arithmetic fault in the AVX-512 backend).
+
+**Cause:** the advisories are newer than the versions in `Cargo.lock`. Whether a request can reach each fault was not checked.
+
+**Fix:** not made. Update `serde_json` to 1.0.157 or later and `url` to 2.5.9 or later in `Cargo.lock`. `curve25519-dalek` needs 5.1.0 or later, a major version that `ed25519-dalek` must accept, so check that one on its own.
+
+**Scope:** open until `cargo audit` passes on `main`.
+
+---
+
 ## KI-FOC-20261211-001 — a release record had no trust-set statement, so nothing could check that a build trusts the active signing key
 
 - **Status**: Closed (from this entry's Scope line).
@@ -21,7 +37,8 @@ is reported as new, and written in the same session it is found.
 **Fix:**
 
 - Migration `0019_release_entitlement_trust_set.sql` adds `product_releases.entitlement_trust_set_key_ids` (`text[]`, at most 16, default empty).
-- `POST /v1/admin/releases` requires `entitlement_trust_set_key_ids` (1 to 16 ids, no id twice). A second registration with another list gets `409`.
+- `POST /v1/admin/releases` requires `entitlement_trust_set_key_ids` (1 to 16 ids, no id twice). A second registration with another set of ids gets `409`.
+- `/v1/ready` checks the new column and names a failure `release_trust_set`.
 - The release row returns the list. `POST /v1/admin/releases/{id}/validate` refuses an empty list with `409`.
 - `GET /v1/entitlements/keys` adds `active_signing_key_id`.
 - Tests: `api/src/domain/admin.rs` `trust_set_key_ids_are_required_and_bounded`; `api/tests/security.rs` (the key list names the active signer); `api/tests/release_trust_set_pg.rs` (register, re-register, validate refusal, against a disposable migrated PostgreSQL).
@@ -31,6 +48,7 @@ is reported as new, and written in the same session it is found.
 - The release pipeline that reads the key ids from the built artifact and sends them (forge-command fleet plan AUTHORITY_GAP-05). Until it exists, no release can be registered with a trust set by the pipeline.
 - The predecessor Forge Command (`Forge_Command` `src-tauri/src/clients/forgecustomer.rs` `register_release`) passes a caller-built body through. A body without the new field now gets `422`. The predecessor has no release pipeline, so nothing calls it with a release today.
 - A release registered before migration 0019 has an empty list, and validation refuses it. Register it again under a new build id with its key ids.
+- `publish` does not check the list. A release that was already `validated` before migration 0019 can still be published by a direct API call. forge-command refuses it. The number of such releases in the deployed database was not read.
 
 **Verification (2026-12-11, on this branch, base `main` `3c5eec7b`, on Ulfberht):**
 
@@ -38,6 +56,16 @@ is reported as new, and written in the same session it is found.
 - A throwaway PostgreSQL 16 on `127.0.0.1:5439`, with the CI auth shims: every migration and the seed applied twice with no error. `update_eligibility_matrix.sql` and `rls_customer_write_denial.sql` passed. 0 public tables without RLS.
 - `RELEASE_TRUST_SET_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5439/fc cargo test --test release_trust_set_pg -- --ignored`: 3 passed, 0 failed.
 - Nothing called the deployed ForgeCustomer. Merging this change redeploys it on Render, so the merge needs the operator's word.
+
+**Review of 2026-12-24 (on this branch, same base).** Three faults were found and fixed before the merge:
+
+1. Readiness did not check migration 0019. The API of this change was run on a throwaway database without 0019: `/v1/ready` returned 200, `GET /v1/admin/releases` returned 500, and `POST /v1/admin/releases/{id}/block`, a stop route, set the release to `blocked` but returned 500. A merge before the migration would have done that on the deployed service. Fix: the `release_trust_set` readiness check. Apply 0019 before the merge anyway: no record shows that Render gated a deploy on `/v1/ready` (`KI-FOC-20261114-005`).
+2. A body with no `entitlement_trust_set_key_ids` got `422` in plain text, not in the error contract, so it named no `field`. Fix: a missing list reads as empty and gets the same refusal.
+3. The same ids in another order got `409`. Fix: the two lists are compared as sets.
+
+The review also fixed `contracts/openapi.yaml`: three descriptions with a bare comma failed the CI lint (two from this change, one from `KI-FOC-20261210-001`).
+
+**Verification (2026-12-24, on this branch, on Ulfberht):** the repository gate, exit 0, 247 passed. On a throwaway PostgreSQL 16 on `127.0.0.1:5461`: `release_trust_set_pg` 4 passed, `operator_replay_pg` 6 passed, every migration and the seed applied twice, a stored list kept on the second run, both SQL suites passed, 0 public tables without RLS, the three smoke scripts passed. The API of `main` at `3c5eec7b` was run on a database with 0019: its release reads, registration and block returned 200. So 0019 can go first. The API of this change without 0019: `/v1/ready` returned 503 and named `release_trust_set`. Nothing called the deployed service.
 
 **Scope:** closed when the change that adds this entry merges.
 
