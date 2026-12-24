@@ -252,6 +252,36 @@ pub fn clean_signing_key_id(value: &str) -> Result<String, AdminValidationError>
     Ok(value.to_string())
 }
 
+/// The most entitlement key ids one release may state it trusts.
+pub const MAX_TRUST_SET_KEY_IDS: usize = 16;
+
+/// The entitlement key ids that a release's built artifact trusts (its trust-set statement).
+/// The list must not be empty, holds at most [`MAX_TRUST_SET_KEY_IDS`] ids, and holds no id
+/// twice. Each id has the shape of a signing key id. The order is kept.
+pub fn clean_trust_set_key_ids(values: &[String]) -> Result<Vec<String>, AdminValidationError> {
+    const FIELD: &str = "entitlement_trust_set_key_ids";
+    if values.is_empty() {
+        return Err(err(FIELD, "must hold at least one entitlement key id"));
+    }
+    if values.len() > MAX_TRUST_SET_KEY_IDS {
+        return Err(err(FIELD, "must hold at most 16 entitlement key ids"));
+    }
+    let mut cleaned: Vec<String> = Vec::with_capacity(values.len());
+    for value in values {
+        let value = clean_signing_key_id(value).map_err(|_| {
+            err(
+                FIELD,
+                "each key id must be 3-120 letters, numbers, '.', '-', '_', or ':'",
+            )
+        })?;
+        if cleaned.contains(&value) {
+            return Err(err(FIELD, "must not hold the same key id twice"));
+        }
+        cleaned.push(value);
+    }
+    Ok(cleaned)
+}
+
 pub fn clean_tauri_signature(value: Option<&str>) -> Result<Option<String>, AdminValidationError> {
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
@@ -414,6 +444,23 @@ mod tests {
         assert!(clean_campaign_slug("-bad").is_err());
         assert_eq!(clean_rollout_percentage(10).unwrap(), 10);
         assert!(clean_rollout_percentage(101).is_err());
+    }
+
+    #[test]
+    fn trust_set_key_ids_are_required_and_bounded() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            clean_trust_set_key_ids(&ids(&[" key-a ", "key-b"])).unwrap(),
+            ids(&["key-a", "key-b"])
+        );
+        let empty = clean_trust_set_key_ids(&[]).unwrap_err();
+        assert_eq!(empty.field, "entitlement_trust_set_key_ids");
+        assert!(clean_trust_set_key_ids(&ids(&["key-a", "key-a"])).is_err());
+        assert!(clean_trust_set_key_ids(&ids(&["../x"])).is_err());
+        assert!(clean_trust_set_key_ids(&ids(&[""])).is_err());
+        let many: Vec<String> = (0..17).map(|i| format!("key-{i}")).collect();
+        assert!(clean_trust_set_key_ids(&many).is_err());
+        assert!(clean_trust_set_key_ids(&many[..16]).is_ok());
     }
 
     #[test]

@@ -31,7 +31,7 @@ use crate::domain::admin::{
     clean_override_value, clean_package_format, clean_period_key, clean_reason,
     clean_release_channel_key, clean_release_version, clean_rollout_percentage, clean_sha256,
     clean_signing_key_id, clean_size_bytes, clean_storage_key, clean_tauri_signature,
-    clean_update_ring,
+    clean_trust_set_key_ids, clean_update_ring,
 };
 use crate::domain::checkout::{validate_checkout_input, validate_return_url, CheckoutInput};
 use crate::domain::customer::{
@@ -409,6 +409,11 @@ struct AdminReleaseCreateRequest {
     release_notes: Option<String>,
     minimum_supported_version: Option<String>,
     minimum_updater_version: Option<String>,
+    /// The entitlement key ids the built artifact trusts. Required; the release pipeline
+    /// reads them from the built artifact. A missing list reads as empty, so
+    /// `clean_trust_set_key_ids` refuses it with the field name, like every other bad list.
+    #[serde(default)]
+    entitlement_trust_set_key_ids: Vec<String>,
     reason: String,
 }
 
@@ -1959,6 +1964,9 @@ async fn admin_release_create(
         Some(value) => Some(clean_release_version(value).map_err(admin_validation_error)?),
         None => None,
     };
+    let entitlement_trust_set_key_ids =
+        clean_trust_set_key_ids(&request.entitlement_trust_set_key_ids)
+            .map_err(admin_validation_error)?;
     let reason = clean_reason(&request.reason).map_err(admin_validation_error)?;
 
     let release = admin::create_release(
@@ -1972,6 +1980,7 @@ async fn admin_release_create(
             changelog_markdown: changelog_markdown.as_deref(),
             minimum_supported_version: minimum_supported_version.as_deref(),
             minimum_updater_version: minimum_updater_version.as_deref(),
+            entitlement_trust_set_key_ids: &entitlement_trust_set_key_ids,
             reason: &reason,
             correlation_id: correlation_id(&correlation),
         },

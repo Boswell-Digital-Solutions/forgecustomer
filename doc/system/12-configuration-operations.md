@@ -81,9 +81,10 @@ supabase db push
 
 - `/v1/health` means the process is running.
 - `/v1/ready` means the database answers `select 1`, the table `operator_token_replay` exists,
-  and the operator trusted-key set loaded. A failure returns 503 with
+  `product_releases` has the trust-set column (migration 0019), and the operator trusted-key set
+  loaded. A failure returns 503 with
   `{"status":"not_ready","failed":[...]}`. The list holds check names only: `database`,
-  `operator_token_replay`, `ADMIN_JWT_TRUSTED_KEYS`.
+  `operator_token_replay`, `release_trust_set`, `ADMIN_JWT_TRUSTED_KEYS`.
 - After every change to the Render service (environment, settings, deploy), run the
   credential-free probe in `docs/operations/render_probe.json`. A dummy bearer token on an
   operator route must return 401. A 500 that says "not configured" means the operator plane is

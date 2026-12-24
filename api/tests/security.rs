@@ -312,6 +312,7 @@ async fn admin_mutations_require_admin_role() {
                 "product_key": "authorforge",
                 "version": "1.0.1",
                 "build_id": "20260612.abcd",
+                "entitlement_trust_set_key_ids": ["forgecustomer-entitlement-test-1"],
                 "platform": "linux",
                 "architecture": "x86_64",
                 "package_format": "appimage",
@@ -473,6 +474,42 @@ async fn release_pipeline_admin_mutations_validate_before_db_write() {
     assert_eq!(body["error"]["details"]["field"], "sha256");
 }
 
+/// A caller that predates the trust set (KI-FOC-20261211-001) must learn which field is wrong,
+/// in the error contract, whether it leaves the field out or sends an empty list.
+#[tokio::test]
+async fn a_release_without_a_trust_set_gets_422_that_names_the_field() {
+    let base = json!({
+        "product_key": "authorforge",
+        "version": "1.0.1",
+        "build_id": "20260612.abcd",
+        "reason": "register release"
+    });
+    let mut empty = base.clone();
+    empty["entitlement_trust_set_key_ids"] = json!([]);
+    for body in [base, empty] {
+        let token = admin_jwt(json!({ "sub": ADMIN_ISS, "roles": ["admin"],
+            "iss": ADMIN_ISS, "aud": ADMIN_AUD, "exp": now() + 3600 }));
+        let req = Request::builder()
+            .method("POST")
+            .uri("/v1/admin/releases")
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .header("idempotency-key", "trust-set-1")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = build_router(test_state()).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8_lossy(&bytes);
+        let answer: Value = serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| panic!("not the error contract: {text}"));
+        assert_eq!(
+            answer["error"]["details"]["field"], "entitlement_trust_set_key_ids",
+            "{text}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn operator_scope_admin_satisfies_mutation_gate() {
     // Forge Command's Token Authority issues `scope` (not `roles`); scope "admin" must
@@ -626,6 +663,17 @@ async fn entitlement_keys_remain_public() {
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["schema"], "forge.entitlements.v1");
     assert_eq!(body["keys"][0]["alg"], "Ed25519");
+    let active = body["active_signing_key_id"]
+        .as_str()
+        .expect("active signer named");
+    assert!(
+        body["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k["key_id"] == active),
+        "the active signing key is one of the published keys: {body}"
+    );
 }
 
 #[tokio::test]
@@ -1115,6 +1163,8 @@ async fn entitlement_keys_publish_a_retained_key_beside_the_active_key() {
         )
     );
     assert_eq!(published[1].0, "entitlement-key-1");
+    // The list names the key that signs now, not the retained key.
+    assert_eq!(body["active_signing_key_id"], "entitlement-key-1", "{body}");
 }
 
 #[tokio::test]

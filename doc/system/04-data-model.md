@@ -24,6 +24,8 @@ schema is additive and deterministic under `supabase/migrations`.
 | `0015_authorforge_commercial_policy.sql` | Global commercial policy | `commercial_policy_versions` |
 | `0016_update_outcome_tickets.sql` | Updater receipt handles | `update_outcome_tickets`, `installation_update_events.update_ticket` |
 | `0017_rake_access_issuer.sql` | Rake access-token issuance (server-only, RLS forced with no customer policy) | `app_clients` (seeded with `authorforge`), `rake_tenant_pseudonyms`, `app_token_mints` |
+| `0018_operator_token_replay.sql` | Operator-token replay state (server-only, RLS forced with no customer policy) | `operator_token_replay` |
+| `0019_release_entitlement_trust_set.sql` | Release trust-set statement | `product_releases.entitlement_trust_set_key_ids` (`text[]`, at most 16; default empty for a release registered before the migration) |
 
 ### RLS posture
 

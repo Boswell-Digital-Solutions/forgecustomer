@@ -18,12 +18,13 @@
 - The app binds `0.0.0.0:$PORT`; the Blueprint pins `PORT=8080` to match the image's
   `EXPOSE`, and the image sets the same value. Outside the image, `PORT` defaults to 8090,
   the registered local port. Health check path is `/v1/ready` so rollouts gate on readiness (database, replay table,
-  operator trusted keys). **Check that the Render dashboard shows it.** A service created by
+  release trust-set column, operator trusted keys). **Check that the Render dashboard shows it.** A service created by
   hand does not read `render.yaml`, and on 2026-11-14 the deployed service had no health-check
   path (`KI-FOC-20261114-005`).
 - Postgres is the Supabase project, not a Render database: point `DATABASE_URL` at
   Supabase's pooled connection string. Migrations still ship via `supabase db push`
-  (step 2) — the API container never applies migrations.
+  (step 2) — the API container never applies migrations. Apply a new migration before the
+  merge that needs it, because a push to `main` deploys.
 - All secrets are entered in the Render dashboard (`sync: false` in the Blueprint);
   they are never committed. Use an always-on plan: free instances idle out and stall
   the outbox publisher and reservation sweeper.
@@ -83,7 +84,9 @@ The operator does each step; no agent creates a key or sets a variable.
 - Set `RELEASE_ARTIFACT_BASE_URL` when `release_artifacts.storage_key` is relative;
   absolute `https://` storage keys are used directly.
 - Register a release shell from the pipeline with `POST /v1/admin/releases` and a stable
-  `Idempotency-Key`; replays return the same release row.
+  `Idempotency-Key`; replays return the same release row. The body must carry
+  `entitlement_trust_set_key_ids`, the key ids read from the built artifact's
+  `entitlement_trust_set.json`. Validation refuses a release without them.
 - Register uploaded artifact metadata with `POST /v1/admin/releases/{id}/artifacts`
   after checksum/signature/package evidence is verified. `updater` artifacts require a
   Tauri signature; conflicting immutable metadata is rejected.

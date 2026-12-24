@@ -6,6 +6,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde_json::json;
 
+use crate::repositories::admin;
 use crate::state::AppState;
 
 /// Liveness: the process is up.
@@ -19,6 +20,7 @@ pub async fn health() -> impl IntoResponse {
 /// Checks, by name:
 /// - `database`: `select 1` answers;
 /// - `operator_token_replay`: the replay store accepts claims (migration 0018 applied);
+/// - `release_trust_set`: `product_releases` has the trust-set column (migration 0019 applied);
 /// - `ADMIN_JWT_TRUSTED_KEYS`: the operator trusted-key set loaded. Without it every operator
 ///   route, the five stop routes included, returns 500.
 ///
@@ -31,6 +33,9 @@ pub async fn ready(State(state): State<AppState>) -> impl IntoResponse {
     {
         tracing::warn!(error = %e, "readiness check failed: database");
         failed.push("database");
+    } else if !matches!(admin::release_trust_set_ready(&state.pool).await, Ok(true)) {
+        tracing::warn!("readiness check failed: release_trust_set");
+        failed.push("release_trust_set");
     }
     if state.replay.ready().await.is_err() {
         tracing::warn!("readiness check failed: operator_token_replay");

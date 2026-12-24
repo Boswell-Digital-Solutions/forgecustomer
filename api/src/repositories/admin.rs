@@ -5,6 +5,8 @@
 //! queue their sanitized outbox events. Mutations are idempotent where retried operator
 //! actions are plausible (suspend/restore, revoke, usage adjustment by idempotency key).
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -1045,6 +1047,9 @@ pub struct AdminReleaseRow {
     pub changelog_markdown: Option<String>,
     pub minimum_supported_version: Option<String>,
     pub minimum_updater_version: Option<String>,
+    /// The entitlement key ids the release's built artifact trusts (its trust-set
+    /// statement). Empty only for a release registered before the field existed.
+    pub entitlement_trust_set_key_ids: Vec<String>,
     pub artifact_count: i64,
     pub validated_artifact_count: i64,
     pub created_by: String,
@@ -1060,6 +1065,7 @@ fn release_select_sql(where_clause: &str) -> String {
         select r.id, p.key as product_key, r.version, r.build_id,
                rc.key as release_channel_key, r.status, r.changelog_markdown,
                r.minimum_supported_version, r.minimum_updater_version,
+               r.entitlement_trust_set_key_ids,
                (select count(*) from public.release_artifacts a where a.release_id = r.id) as artifact_count,
                (select count(*) from public.release_artifacts a where a.release_id = r.id and a.status = 'validated') as validated_artifact_count,
                r.created_by, r.created_at, r.validated_at, r.published_at, r.updated_at
@@ -1090,6 +1096,22 @@ pub async fn read_release(
         .await
 }
 
+/// Whether migration 0019 is applied. Without its column every release read fails, and a
+/// release block commits but answers with an error, so readiness must not pass.
+pub async fn release_trust_set_ready(
+    executor: impl sqlx::PgExecutor<'_>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "select exists (
+           select 1 from pg_attribute
+           where attrelid = to_regclass('public.product_releases')
+             and attname = 'entitlement_trust_set_key_ids'
+             and not attisdropped)",
+    )
+    .fetch_one(executor)
+    .await
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateReleaseInput<'a> {
     pub operator_id: &'a str,
@@ -1100,6 +1122,7 @@ pub struct CreateReleaseInput<'a> {
     pub changelog_markdown: Option<&'a str>,
     pub minimum_supported_version: Option<&'a str>,
     pub minimum_updater_version: Option<&'a str>,
+    pub entitlement_trust_set_key_ids: &'a [String],
     pub reason: &'a str,
     pub correlation_id: Option<&'a str>,
 }
@@ -1129,9 +1152,10 @@ pub async fn create_release(
         r#"
         insert into public.product_releases
             (product_id, version, build_id, release_channel_id, status, changelog_markdown,
-             minimum_supported_version, minimum_updater_version, created_by)
+             minimum_supported_version, minimum_updater_version, created_by,
+             entitlement_trust_set_key_ids)
         values
-            ($1, $2, $3, $4, 'draft', $5, $6, $7, $8)
+            ($1, $2, $3, $4, 'draft', $5, $6, $7, $8, $9)
         on conflict (product_id, version, build_id) do nothing
         returning id
         "#,
@@ -1144,6 +1168,7 @@ pub async fn create_release(
     .bind(input.minimum_supported_version)
     .bind(input.minimum_updater_version)
     .bind(input.operator_id)
+    .bind(input.entitlement_trust_set_key_ids)
     .fetch_optional(&mut *tx)
     .await?;
 
@@ -1164,6 +1189,7 @@ pub async fn create_release(
                         "version": input.version,
                         "build_id": input.build_id,
                         "release_channel": input.release_channel_key,
+                        "entitlement_trust_set_key_ids": input.entitlement_trust_set_key_ids,
                         "status": "draft",
                     })),
                     correlation_id: input.correlation_id,
@@ -1173,9 +1199,9 @@ pub async fn create_release(
             id
         }
         None => {
-            let existing = sqlx::query_as::<_, (Uuid, Uuid)>(
+            let existing = sqlx::query_as::<_, (Uuid, Uuid, Vec<String>)>(
                 r#"
-                select id, release_channel_id
+                select id, release_channel_id, entitlement_trust_set_key_ids
                 from public.product_releases
                 where product_id = $1 and version = $2 and build_id = $3
                 "#,
@@ -1188,6 +1214,13 @@ pub async fn create_release(
             if existing.1 != release_channel_id {
                 return Err(AdminError::InvalidState(
                     "release already exists with a different channel",
+                ));
+            }
+            // A set: the order of the ids carries no meaning. Neither side holds an id twice.
+            let stated: HashSet<&String> = input.entitlement_trust_set_key_ids.iter().collect();
+            if existing.2.iter().collect::<HashSet<_>>() != stated {
+                return Err(AdminError::InvalidState(
+                    "release already exists with a different entitlement trust set",
                 ));
             }
             existing.0
@@ -1423,6 +1456,17 @@ pub async fn validate_release(
         ));
     }
     if !matches!(status.as_str(), "validated" | "published") {
+        let trust_set = sqlx::query_scalar::<_, Vec<String>>(
+            "select entitlement_trust_set_key_ids from public.product_releases where id = $1",
+        )
+        .bind(release_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if trust_set.is_empty() {
+            return Err(AdminError::InvalidState(
+                "release has no entitlement trust-set key ids; register a new build with the key ids it trusts",
+            ));
+        }
         let validated_artifacts = sqlx::query_scalar::<_, i64>(
             "select count(*) from public.release_artifacts where release_id = $1 and status = 'validated'",
         )
