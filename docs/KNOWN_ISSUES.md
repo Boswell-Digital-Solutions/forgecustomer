@@ -18,7 +18,11 @@ is reported as new, and written in the same session it is found.
 
 **Cause:** the advisories are newer than the versions in `Cargo.lock`. Whether a request can reach each fault was not checked.
 
-**Fix:** not made. Update `serde_json` to 1.0.157 or later and `url` to 2.5.9 or later in `Cargo.lock`. `curve25519-dalek` needs 5.1.0 or later, a major version that `ed25519-dalek` must accept, so check that one on its own.
+**Fix:** `Cargo.lock` takes `serde_json` 1.0.157, `url` 2.5.9 and `curve25519-dalek` 5.1.0. Only `ed25519-dalek` 3 takes that `curve25519-dalek`, so `api/Cargo.toml` moves from `ed25519-dalek` 2 to 3 (2.2.0 to 3.0.0 in the lock). It also drops the `rand_core` feature, because no code here makes a random key.
+
+`ed25519-dalek` signs the entitlement snapshots and offline leases, derives the published public keys, and verifies the Rake device proofs. A change in its output would break installed clients. (`jsonwebtoken` signs the Rake access tokens.) A throwaway program linked 2.2.0 and 3.0.0 together: the public keys and signatures were the same bytes for 5000 random keys and messages, and `verify` and `verify_strict` gave the same answer for 20000 altered inputs and 15488 low-order or non-canonical inputs. The unit test `signatures_match_the_rfc_8032_vectors` in `api/src/services/signing.rs` now pins the output to RFC 8032 section 7.1, tests 1 to 3.
+
+**Not fixed here:** `cargo audit` still prints five allowed warnings and exits 0: `chrono` unmaintained (KI-FOC-20261117-001), and yanked versions of `pin-project-lite`, `serde`, `serde_core` and `serde_derive`.
 
 **Scope:** open until `cargo audit` passes on `main`.
 
