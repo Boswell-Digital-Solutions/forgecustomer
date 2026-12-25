@@ -10,11 +10,11 @@ is reported as new, and written in the same session it is found.
 
 ## KI-FOC-20261224-001 — `cargo audit` reports five advisories in locked crates
 
-- **Status**: Open.
+- **Status**: Closed (from this entry's Scope line).
 
 **Date found:** 2026-12-24, in the review of KI-FOC-20261211-001. `main` at `3c5eec7b` gives the same result, and that change does not touch `Cargo.lock`.
 
-**What is wrong:** `cargo audit` fails, so the CI `audit` job fails. The advisories: `serde_json` 1.0.154 (`RUSTSEC-2026-0650`, a stack overflow on untrusted input; `RUSTSEC-2026-0649`; `RUSTSEC-2026-0659`), `url` 2.5.8 (`RUSTSEC-2026-0592`, a stack overflow in `Url::origin()`), and `curve25519-dalek` 4.1.3 (`RUSTSEC-2026-0620`, an arithmetic fault in the AVX-512 backend).
+**What was wrong:** `cargo audit` failed, so the CI `audit` job failed. The advisories: `serde_json` 1.0.154 (`RUSTSEC-2026-0650`, a stack overflow on untrusted input; `RUSTSEC-2026-0649`; `RUSTSEC-2026-0659`), `url` 2.5.8 (`RUSTSEC-2026-0592`, a stack overflow in `Url::origin()`), and `curve25519-dalek` 4.1.3 (`RUSTSEC-2026-0620`, an arithmetic fault in the AVX-512 backend).
 
 **Cause:** the advisories are newer than the versions in `Cargo.lock`. Whether a request can reach each fault was not checked.
 
@@ -24,7 +24,9 @@ is reported as new, and written in the same session it is found.
 
 **Not fixed here:** `cargo audit` still prints five allowed warnings and exits 0: `chrono` unmaintained (KI-FOC-20261117-001), and yanked versions of `pin-project-lite`, `serde`, `serde_core` and `serde_derive`.
 
-**Scope:** open until `cargo audit` passes on `main`.
+**Verified 2026-12-25:** forgecustomer !4 merged as `18e809c9`. `cargo audit` exits 0 on `main` at that commit. Render deploy `dep-dcmt317b9u1s73d84250` went up at 02:17:04 UTC. After it, `GET /v1/ready` returned 200, and `GET /v1/entitlements/keys` returned the same key id and public key as before the merge. A client that verifies a signature from the deployed service was not tested.
+
+**Scope:** closed.
 
 ---
 
